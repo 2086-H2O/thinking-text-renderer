@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "thinking-text-renderer",
+    "description": "Renders assistant text wrapped in `<thinking></thinking>` in a native-style thinking view. DSH view layer only—in case your dumb agent or gateway gets the message type wrong."
+  }
+}

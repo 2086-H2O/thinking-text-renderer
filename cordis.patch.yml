@@ -1,0 +1,4 @@
+- insert:
+    - id: thinking-text-renderer
+      name: thinking-text-renderer
+      config: {}

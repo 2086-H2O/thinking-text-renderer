@@ -1,0 +1,58 @@
+{
+  "name": "thinking-text-renderer",
+  "version": "1.0.3",
+  "type": "module",
+  "scripts": {
+    "test": "node build.mjs --check && node --check client.js && node --check index.js && node test-parse-thinking.mjs && node test-spacing.mjs"
+  },
+  "description": "Render <thinking>-wrapped assistant output as native-style thinking blocks in DSH.",
+  "homepage": "https://github.com/2086-H2O/thinking-text-renderer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/2086-H2O/thinking-text-renderer.git"
+  },
+  "license": "MIT",
+  "keywords": ["dsh", "dsh-plugin", "thinking", "chat-renderer"],
+  "engines": {
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "README.md",
+    "index.js",
+    "client.js",
+    "client.template.js",
+    "settings.template.js",
+    "parse-thinking.mjs",
+    "spacing.mjs",
+    "build.mjs",
+    "test-parse-thinking.mjs",
+    "test-spacing.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "thinking-text-renderer-cover.jpg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}

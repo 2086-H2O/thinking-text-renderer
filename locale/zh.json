@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "thinking-text-renderer",
+    "description": "将<thinking></thinking>包裹的正文输出渲染为类原生思考样式。仅在DSH视图层生效。以防万一你的笨蛋agent或中转站搞错消息类型。"
+  }
+}
