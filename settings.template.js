@@ -4,6 +4,7 @@ const thinkingSettingsNamespace = 'thinking-text-renderer.conversion-rules';
 const thinkingSettingsMessages = {
   en: {
     heading: 'Conversion rules', loading: 'Loading settings…', unavailable: 'Settings are unavailable.',
+    matchMode: 'Text matching', wholeBlock: 'Only convert whole wrapped blocks', prefixMode: 'Also convert the first leading match and keep the rest as reply text',
     rule: 'Rule {number}', start: 'Start pattern', end: 'End pattern', label: 'Disclosure label (optional)',
     add: 'Add rule', remove: 'Remove rule {number}', up: 'Move rule {number} up', down: 'Move rule {number} down',
     empty: 'No rules. Conversion is off.', limit: 'Up to 12 rules.', save: 'Save', saving: 'Saving…', saved: 'Saved.', discard: 'Discard changes',
@@ -14,6 +15,7 @@ const thinkingSettingsMessages = {
   },
   zh: {
     heading: '转换规则', loading: '正在加载设置…', unavailable: '设置不可用。',
+    matchMode: '正文匹配方式', wholeBlock: '仅转换完整包裹的文本块', prefixMode: '也转换块首的第一对匹配，剩余内容保留为正文',
     rule: '规则 {number}', start: '起始模式', end: '结束模式', label: '折叠标题（可选）',
     add: '添加规则', remove: '删除规则 {number}', up: '上移规则 {number}', down: '下移规则 {number}',
     empty: '没有规则，转换已关闭。', limit: '最多 12 条规则。', save: '保存', saving: '正在保存…', saved: '已保存。', discard: '放弃更改',
@@ -30,11 +32,13 @@ const thinkingSettingsCss = `
 .ttr-settings h3 { font-size: 14px; font-weight: 600; }
 .ttr-settings p { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .ttr-settings .ttr-settings-error { color: var(--dsw-alias-state-error-primary); }
+.ttr-settings .ttr-settings-mode-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.ttr-settings .ttr-settings-mode-option input { flex: none; margin: 3px 0 0; accent-color: var(--dsw-alias-brand-primary); }
 .ttr-settings fieldset { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 12px 0; border: 0; border-block-end: 1px solid var(--dsw-alias-border-l2); }
 .ttr-settings legend { color: var(--dsw-alias-label-secondary); font-weight: 600; padding: 0; }
 .ttr-settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
 .ttr-settings label { display: grid; align-content: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.ttr-settings input { box-sizing: border-box; width: 100%; font: inherit; color: inherit; background: transparent; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
+.ttr-settings input[type=text] { box-sizing: border-box; width: 100%; font: inherit; color: inherit; background: transparent; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
 .ttr-settings input[aria-invalid=true] { border-color: var(--dsw-alias-state-error-primary); }
 .ttr-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ttr-settings button { font: inherit; color: inherit; background: transparent; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
@@ -53,17 +57,25 @@ function ThinkingSettings({ useThinkingRulesSettings, mutateThinkingRules, t }) 
   const nextRow = useThinkingSettingsRef(0);
   const prefix = useThinkingSettingsId();
   const accepted = state.value?.rules ?? DEFAULT_RULES;
+  const acceptedMode = state.value?.matchMode ?? 'whole-block';
   const rows = draft?.rows ?? accepted.map((rule, index) => ({ ...rule, id: `accepted-${index}` }));
+  const matchMode = draft?.matchMode ?? acceptedMode;
   const stale = draft !== null && draft.revision !== state.revision;
   const saving = feedback === 'saving';
   const disabled = !state.writable || saving || stale;
   const values = rows.map(({ start, end, label }) => ({ start, end, label }));
-  const changed = draft !== null && JSON.stringify(values) !== JSON.stringify(accepted);
+  const changed = draft !== null && (JSON.stringify(values) !== JSON.stringify(accepted) || matchMode !== acceptedMode);
   let invalid = false;
   try { compileRules(values); } catch { invalid = true; }
 
   function edit(change) {
-    setDraft(previous => ({ revision: previous?.revision ?? state.revision, rows: change(previous?.rows ?? rows) }));
+    setDraft(previous => ({ revision: previous?.revision ?? state.revision,
+      rows: change(previous?.rows ?? rows), matchMode: previous?.matchMode ?? matchMode }));
+    setFeedback(null);
+  }
+  function editMatchMode(value) {
+    setDraft(previous => ({ revision: previous?.revision ?? state.revision,
+      rows: previous?.rows ?? rows, matchMode: value }));
     setFeedback(null);
   }
   function move(index, direction) {
@@ -80,7 +92,10 @@ function ThinkingSettings({ useThinkingRulesSettings, mutateThinkingRules, t }) 
     submitting.current = true;
     setFeedback('saving');
     try {
-      const saved = await mutateThinkingRules([{ op: 'set', path: ['rules'], value: values }], draft.revision);
+      const saved = await mutateThinkingRules([
+        { op: 'set', path: ['rules'], value: values },
+        { op: 'set', path: ['matchMode'], value: matchMode },
+      ], draft.revision);
       if (saved) setDraft(null);
       setFeedback(saved ? 'saved' : 'refused');
     } catch {
@@ -115,6 +130,14 @@ function ThinkingSettings({ useThinkingRulesSettings, mutateThinkingRules, t }) 
   return h('form', { className: 'ttr-settings', onSubmit: save, 'aria-labelledby': headingId },
     h('style', null, thinkingSettingsCss), h('h3', { id: headingId }, t('heading')),
     state.status !== 'ready' ? h('p', { role: 'status' }, t(state.status === 'loading' ? 'loading' : 'unavailable')) : [
+      h('fieldset', { key: 'match-mode', className: 'ttr-settings-mode' },
+        h('legend', null, t('matchMode')),
+        [[ 'whole-block', 'wholeBlock' ], [ 'prefix', 'prefixMode' ]].map(([value, message]) =>
+          h('label', { key: value, className: 'ttr-settings-mode-option' },
+            h('input', { type: 'radio', name: `${prefix}-match-mode`, value,
+              checked: matchMode === value, disabled,
+              onChange: () => editMatchMode(value) }),
+            h('span', null, t(message))))),
       ...rows.map((row, index) => h('fieldset', { key: row.id },
         h('legend', null, t('rule', { number: index + 1 })),
         h('div', { className: 'ttr-settings-fields' }, field(row, index, 'start', 160), field(row, index, 'end', 160), field(row, index, 'label', 64)),

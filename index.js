@@ -1,6 +1,10 @@
 import Schema from '@deepseek-ai/schemastery';
 
 export const Config = Schema.object({
+  matchMode: Schema.union([
+    Schema.const('whole-block'),
+    Schema.const('prefix'),
+  ]).default('whole-block').volatile(),
   rules: Schema.array(Schema.object({
     start: Schema.string().min(1).max(160).required(),
     end: Schema.string().min(1).max(160).required(),

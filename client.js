@@ -59,34 +59,57 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    /** Match the first complete delimiter pair at the start and preserve its suffix as ordinary text. */
+    function matchThinkingPrefix(text, rules) {
+      if (typeof text !== 'string') return null;
+      for (const { start, end, label } of rules) {
+        const opening = start.edge.exec(text);
+        if (!opening?.[0].length) continue;
+        const rest = text.slice(opening[0].length);
+        const closing = end.inner.exec(rest);
+        if (!closing?.[0].length) continue;
+        const body = rest.slice(0, closing.index);
+        if (!body.trim() || start.inner.test(body) || end.inner.test(body)) continue;
+        const suffix = rest.slice(closing.index + closing[0].length);
+        return { text: body, label, suffix };
+      }
+      return null;
+    }
+
     /** Hide converted rows only when the native turn actually offers a fold control. */
     function isConvertedFolded(turnProcess) {
       return turnProcess?.foldable === true && turnProcess.hasContent === true && turnProcess.open === false;
     }
 
-    /**
-     * Whether a converted-only message should disappear with the folded Turn.
-     * Hidden inner rows would keep the flow item non-empty, and Chat adds a gap per
-     * such item, so the whole node must render nothing instead.
-     */
-    function hidesWholeNode(rows, folded) {
-      return folded === true && rows !== null && rows.every(row => row.kind === 'converted');
+    /** Check the native blocks that this portion of the Assistant seat can show. */
+    function hasNativeRowContent(row, part) {
+      return row.kind === 'native' && row.blocks.some(block => block.kind !== 'tool-call'
+        && (part !== 'response' || block.kind !== 'reasoning'));
+    }
+
+    /** Let Chat's empty-slot rules remove the seat's gap when nothing remains visible. */
+    function hidesWholeNode(rows, folded, part) {
+      return folded === true && rows !== null && !rows.some(row => hasNativeRowContent(row, part));
     }
 
     /** Disclosures and unchanged native runs, with stable keys in source order. */
-    function planRows(blocks, status, part, rules) {
+    function planRows(blocks, status, part, rules, matchMode = 'whole-block') {
       if (status !== 'settled' || part === 'reasoning') return null;
       let next = 0;
       const rows = [];
+      const match = matchMode === 'prefix' ? matchThinkingPrefix : matchThinking;
       for (let i = 0; i < blocks.length; i++) {
         if (blocks[i]?.kind !== 'text') continue;
-        const match = matchThinking(blocks[i].text, rules);
-        if (!match) continue;
+        const result = match(blocks[i].text, rules);
+        if (!result) continue;
         if (i > next) {
           const preserved = visibleNativeBlocks(blocks.slice(next, i));
           if (preserved.length) rows.push({ kind: 'native', index: next, blocks: preserved });
         }
-        rows.push({ kind: 'converted', index: i, ...match });
+        rows.push({ kind: 'converted', index: i, text: result.text, label: result.label });
+        if (matchMode === 'prefix' && result.suffix.trim() !== '') {
+          rows.push({ kind: 'native', index: i, key: `suffix-${i}`, blocks: [{ kind: 'text', text: result.suffix }] });
+        }
         next = i + 1;
       }
       if (!rows.length) return null;
@@ -102,6 +125,7 @@ window.__ModuleLoader__.load({
     const thinkingSettingsMessages = {
       en: {
         heading: 'Conversion rules', loading: 'Loading settings…', unavailable: 'Settings are unavailable.',
+        matchMode: 'Text matching', wholeBlock: 'Only convert whole wrapped blocks', prefixMode: 'Also convert the first leading match and keep the rest as reply text',
         rule: 'Rule {number}', start: 'Start pattern', end: 'End pattern', label: 'Disclosure label (optional)',
         add: 'Add rule', remove: 'Remove rule {number}', up: 'Move rule {number} up', down: 'Move rule {number} down',
         empty: 'No rules. Conversion is off.', limit: 'Up to 12 rules.', save: 'Save', saving: 'Saving…', saved: 'Saved.', discard: 'Discard changes',
@@ -112,6 +136,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         heading: '转换规则', loading: '正在加载设置…', unavailable: '设置不可用。',
+        matchMode: '正文匹配方式', wholeBlock: '仅转换完整包裹的文本块', prefixMode: '也转换块首的第一对匹配，剩余内容保留为正文',
         rule: '规则 {number}', start: '起始模式', end: '结束模式', label: '折叠标题（可选）',
         add: '添加规则', remove: '删除规则 {number}', up: '上移规则 {number}', down: '下移规则 {number}',
         empty: '没有规则，转换已关闭。', limit: '最多 12 条规则。', save: '保存', saving: '正在保存…', saved: '已保存。', discard: '放弃更改',
@@ -128,11 +153,13 @@ window.__ModuleLoader__.load({
     .ttr-settings h3 { font-size: 14px; font-weight: 600; }
     .ttr-settings p { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
     .ttr-settings .ttr-settings-error { color: var(--dsw-alias-state-error-primary); }
+    .ttr-settings .ttr-settings-mode-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+    .ttr-settings .ttr-settings-mode-option input { flex: none; margin: 3px 0 0; accent-color: var(--dsw-alias-brand-primary); }
     .ttr-settings fieldset { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 12px 0; border: 0; border-block-end: 1px solid var(--dsw-alias-border-l2); }
     .ttr-settings legend { color: var(--dsw-alias-label-secondary); font-weight: 600; padding: 0; }
     .ttr-settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
     .ttr-settings label { display: grid; align-content: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-    .ttr-settings input { box-sizing: border-box; width: 100%; font: inherit; color: inherit; background: transparent; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
+    .ttr-settings input[type=text] { box-sizing: border-box; width: 100%; font: inherit; color: inherit; background: transparent; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
     .ttr-settings input[aria-invalid=true] { border-color: var(--dsw-alias-state-error-primary); }
     .ttr-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .ttr-settings button { font: inherit; color: inherit; background: transparent; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); }
@@ -151,17 +178,25 @@ window.__ModuleLoader__.load({
       const nextRow = useThinkingSettingsRef(0);
       const prefix = useThinkingSettingsId();
       const accepted = state.value?.rules ?? DEFAULT_RULES;
+      const acceptedMode = state.value?.matchMode ?? 'whole-block';
       const rows = draft?.rows ?? accepted.map((rule, index) => ({ ...rule, id: `accepted-${index}` }));
+      const matchMode = draft?.matchMode ?? acceptedMode;
       const stale = draft !== null && draft.revision !== state.revision;
       const saving = feedback === 'saving';
       const disabled = !state.writable || saving || stale;
       const values = rows.map(({ start, end, label }) => ({ start, end, label }));
-      const changed = draft !== null && JSON.stringify(values) !== JSON.stringify(accepted);
+      const changed = draft !== null && (JSON.stringify(values) !== JSON.stringify(accepted) || matchMode !== acceptedMode);
       let invalid = false;
       try { compileRules(values); } catch { invalid = true; }
 
       function edit(change) {
-        setDraft(previous => ({ revision: previous?.revision ?? state.revision, rows: change(previous?.rows ?? rows) }));
+        setDraft(previous => ({ revision: previous?.revision ?? state.revision,
+          rows: change(previous?.rows ?? rows), matchMode: previous?.matchMode ?? matchMode }));
+        setFeedback(null);
+      }
+      function editMatchMode(value) {
+        setDraft(previous => ({ revision: previous?.revision ?? state.revision,
+          rows: previous?.rows ?? rows, matchMode: value }));
         setFeedback(null);
       }
       function move(index, direction) {
@@ -178,7 +213,10 @@ window.__ModuleLoader__.load({
         submitting.current = true;
         setFeedback('saving');
         try {
-          const saved = await mutateThinkingRules([{ op: 'set', path: ['rules'], value: values }], draft.revision);
+          const saved = await mutateThinkingRules([
+            { op: 'set', path: ['rules'], value: values },
+            { op: 'set', path: ['matchMode'], value: matchMode },
+          ], draft.revision);
           if (saved) setDraft(null);
           setFeedback(saved ? 'saved' : 'refused');
         } catch {
@@ -213,6 +251,14 @@ window.__ModuleLoader__.load({
       return h('form', { className: 'ttr-settings', onSubmit: save, 'aria-labelledby': headingId },
         h('style', null, thinkingSettingsCss), h('h3', { id: headingId }, t('heading')),
         state.status !== 'ready' ? h('p', { role: 'status' }, t(state.status === 'loading' ? 'loading' : 'unavailable')) : [
+          h('fieldset', { key: 'match-mode', className: 'ttr-settings-mode' },
+            h('legend', null, t('matchMode')),
+            [[ 'whole-block', 'wholeBlock' ], [ 'prefix', 'prefixMode' ]].map(([value, message]) =>
+              h('label', { key: value, className: 'ttr-settings-mode-option' },
+                h('input', { type: 'radio', name: `${prefix}-match-mode`, value,
+                  checked: matchMode === value, disabled,
+                  onChange: () => editMatchMode(value) }),
+                h('span', null, t(message))))),
           ...rows.map((row, index) => h('fieldset', { key: row.id },
             h('legend', null, t('rule', { number: index + 1 })),
             h('div', { className: 'ttr-settings-fields' }, field(row, index, 'start', 160), field(row, index, 'end', 160), field(row, index, 'label', 64)),
@@ -457,10 +503,11 @@ window.__ModuleLoader__.load({
       return function AssistantStep(props) {
         const { node, groupPart, renderFactorySlot, useThinkingConfig } = props;
         const { blocks, status } = node.data;
+        const matchMode = useThinkingConfig(snapshot => snapshot.value?.matchMode);
         const rules = useThinkingConfig(snapshot => snapshot.value?.rules);
         const compiled = useMemo(() => resolveRules(rules), [rules]);
-        const rows = useMemo(() => planRows(blocks, status, groupPart, compiled), [blocks, status, groupPart, compiled]);
-        const folded = hidesWholeNode(rows, isConvertedFolded(props.turnProcess));
+        const rows = useMemo(() => planRows(blocks, status, groupPart, compiled, matchMode), [blocks, status, groupPart, compiled, matchMode]);
+        const folded = hidesWholeNode(rows, isConvertedFolded(props.turnProcess), groupPart);
         const wrapper = useRef(null);
         const trackSpacing = rows !== null && !folded;
         useLayoutEffect(() => {
@@ -476,14 +523,11 @@ window.__ModuleLoader__.load({
         }, [renderFactorySlot]);
         const original = { ...props, renderSlot };
         if (rows === null) return h(Native, original);
-        // A converted-only message has no visible row once the Turn folds; leaving
-        // the wrapper would keep its flow item non-empty and add another row gap.
         if (folded) return null;
         return h('div', { ref: wrapper, className: 'ttr-ordered' }, rows.map(row => row.kind === 'converted'
-          ? h(Converted, { key: row.index, Native, original, text: row.text, label: row.label })
-          : row.blocks.some(block => block.kind !== 'tool-call'
-              && (groupPart !== 'response' || block.kind !== 'reasoning'))
-            ? h('div', { key: row.index },
+          ? h(Converted, { key: `converted-${row.index}`, Native, original, text: row.text, label: row.label })
+          : hasNativeRowContent(row, groupPart)
+            ? h('div', { key: row.key ?? `native-${row.index}` },
               h(Native, { ...original, node: { ...node, data: { ...node.data, blocks: row.blocks } } }))
             : null));
       };
@@ -527,9 +571,7 @@ window.__ModuleLoader__.load({
           style.textContent = `
             .ttr-ordered { display: flex; flex-direction: column; min-width: 0; }
             .ttr-ordered > :not([hidden]) ~ :not([hidden]) { margin-block-start: 16px; }
-            [data-chat-flow-kind="assistant-step"]:has(> [data-slot="conversation.chat.node"] > .ttr-ordered:not(:has(> :not([hidden])))) {
-              margin-block-start: 0 !important;
-            }
+            .ttr-ordered > [data-thinking-converted][hidden] { margin-block-start: 0 !important; }
             .ttr-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
           `;
           document.head.appendChild(style);

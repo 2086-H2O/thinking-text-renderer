@@ -57,10 +57,11 @@ window.__ModuleLoader__.load({
       return function AssistantStep(props) {
         const { node, groupPart, renderFactorySlot, useThinkingConfig } = props;
         const { blocks, status } = node.data;
+        const matchMode = useThinkingConfig(snapshot => snapshot.value?.matchMode);
         const rules = useThinkingConfig(snapshot => snapshot.value?.rules);
         const compiled = useMemo(() => resolveRules(rules), [rules]);
-        const rows = useMemo(() => planRows(blocks, status, groupPart, compiled), [blocks, status, groupPart, compiled]);
-        const folded = hidesWholeNode(rows, isConvertedFolded(props.turnProcess));
+        const rows = useMemo(() => planRows(blocks, status, groupPart, compiled, matchMode), [blocks, status, groupPart, compiled, matchMode]);
+        const folded = hidesWholeNode(rows, isConvertedFolded(props.turnProcess), groupPart);
         const wrapper = useRef(null);
         const trackSpacing = rows !== null && !folded;
         useLayoutEffect(() => {
@@ -76,14 +77,11 @@ window.__ModuleLoader__.load({
         }, [renderFactorySlot]);
         const original = { ...props, renderSlot };
         if (rows === null) return h(Native, original);
-        // A converted-only message has no visible row once the Turn folds; leaving
-        // the wrapper would keep its flow item non-empty and add another row gap.
         if (folded) return null;
         return h('div', { ref: wrapper, className: 'ttr-ordered' }, rows.map(row => row.kind === 'converted'
-          ? h(Converted, { key: row.index, Native, original, text: row.text, label: row.label })
-          : row.blocks.some(block => block.kind !== 'tool-call'
-              && (groupPart !== 'response' || block.kind !== 'reasoning'))
-            ? h('div', { key: row.index },
+          ? h(Converted, { key: `converted-${row.index}`, Native, original, text: row.text, label: row.label })
+          : hasNativeRowContent(row, groupPart)
+            ? h('div', { key: row.key ?? `native-${row.index}` },
               h(Native, { ...original, node: { ...node, data: { ...node.data, blocks: row.blocks } } }))
             : null));
       };
@@ -127,9 +125,7 @@ window.__ModuleLoader__.load({
           style.textContent = `
             .ttr-ordered { display: flex; flex-direction: column; min-width: 0; }
             .ttr-ordered > :not([hidden]) ~ :not([hidden]) { margin-block-start: 16px; }
-            [data-chat-flow-kind="assistant-step"]:has(> [data-slot="conversation.chat.node"] > .ttr-ordered:not(:has(> :not([hidden])))) {
-              margin-block-start: 0 !important;
-            }
+            .ttr-ordered > [data-thinking-converted][hidden] { margin-block-start: 0 !important; }
             .ttr-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
           `;
           document.head.appendChild(style);

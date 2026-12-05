@@ -54,34 +54,57 @@ export function matchThinking(text, rules) {
   return null;
 }
 
+/** Match the first complete delimiter pair at the start and preserve its suffix as ordinary text. */
+export function matchThinkingPrefix(text, rules) {
+  if (typeof text !== 'string') return null;
+  for (const { start, end, label } of rules) {
+    const opening = start.edge.exec(text);
+    if (!opening?.[0].length) continue;
+    const rest = text.slice(opening[0].length);
+    const closing = end.inner.exec(rest);
+    if (!closing?.[0].length) continue;
+    const body = rest.slice(0, closing.index);
+    if (!body.trim() || start.inner.test(body) || end.inner.test(body)) continue;
+    const suffix = rest.slice(closing.index + closing[0].length);
+    return { text: body, label, suffix };
+  }
+  return null;
+}
+
 /** Hide converted rows only when the native turn actually offers a fold control. */
 export function isConvertedFolded(turnProcess) {
   return turnProcess?.foldable === true && turnProcess.hasContent === true && turnProcess.open === false;
 }
 
-/**
- * Whether a converted-only message should disappear with the folded Turn.
- * Hidden inner rows would keep the flow item non-empty, and Chat adds a gap per
- * such item, so the whole node must render nothing instead.
- */
-export function hidesWholeNode(rows, folded) {
-  return folded === true && rows !== null && rows.every(row => row.kind === 'converted');
+/** Check the native blocks that this portion of the Assistant seat can show. */
+export function hasNativeRowContent(row, part) {
+  return row.kind === 'native' && row.blocks.some(block => block.kind !== 'tool-call'
+    && (part !== 'response' || block.kind !== 'reasoning'));
+}
+
+/** Let Chat's empty-slot rules remove the seat's gap when nothing remains visible. */
+export function hidesWholeNode(rows, folded, part) {
+  return folded === true && rows !== null && !rows.some(row => hasNativeRowContent(row, part));
 }
 
 /** Disclosures and unchanged native runs, with stable keys in source order. */
-export function planRows(blocks, status, part, rules) {
+export function planRows(blocks, status, part, rules, matchMode = 'whole-block') {
   if (status !== 'settled' || part === 'reasoning') return null;
   let next = 0;
   const rows = [];
+  const match = matchMode === 'prefix' ? matchThinkingPrefix : matchThinking;
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i]?.kind !== 'text') continue;
-    const match = matchThinking(blocks[i].text, rules);
-    if (!match) continue;
+    const result = match(blocks[i].text, rules);
+    if (!result) continue;
     if (i > next) {
       const preserved = visibleNativeBlocks(blocks.slice(next, i));
       if (preserved.length) rows.push({ kind: 'native', index: next, blocks: preserved });
     }
-    rows.push({ kind: 'converted', index: i, ...match });
+    rows.push({ kind: 'converted', index: i, text: result.text, label: result.label });
+    if (matchMode === 'prefix' && result.suffix.trim() !== '') {
+      rows.push({ kind: 'native', index: i, key: `suffix-${i}`, blocks: [{ kind: 'text', text: result.suffix }] });
+    }
     next = i + 1;
   }
   if (!rows.length) return null;
