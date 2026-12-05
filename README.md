@@ -1,6 +1,6 @@
 # thinking-text-renderer
 
-<p align="center"><img src="thinking-text-renderer-cover.jpg" alt="thinking-text-renderer：把 DSH 中误当作正文的 thinking 标签内容显示为原生风味思考块" width="40%"></p>
+<p align="center"><img src="thinking-text-renderer-cover.jpg" alt="thinking-text-renderer：把 DSH 中误当作正文的 thinking 标签内容显示为原生风味思考块" width="60%"></p>
 
 将 `<thinking></thinking>` 包裹的正文输出渲染为类原生思考样式。仅在 DSH 视图层生效，以防 agent 或中转站搞错消息类型。可在 **插件 → thinking-text-renderer → 转换规则** 中添加、排序识别规则并重命名标签。
 
